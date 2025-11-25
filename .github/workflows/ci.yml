@@ -140,8 +140,43 @@ jobs:
           name: prebuild-musl-node${{ matrix.node }}
           path: prebuilds-linux-musl-node${{ matrix.node }}.tar.gz
 
+  build_openbsd:
+    name: Build on OpenBSD x86-64
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Build on OpenBSD
+        uses: cross-platform-actions/action@v0.25.0
+        with:
+          operating_system: openbsd
+          version: '7.6'
+          architecture: x86-64
+          run: |
+            set -euo pipefail
+            sudo pkg_add node npm
+            npm install --global corepack@0.35.0
+            corepack enable
+            pnpm install --frozen-lockfile
+            pnpm check
+            pnpm build-package
+            pnpm prebuild
+            pnpm test
+
+      - name: Archive OpenBSD prebuilds
+        run: tar -czf prebuilds-openbsd-x64.tar.gz -C prebuilds .
+
+      - name: Upload OpenBSD artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuild-openbsd-x64
+          path: prebuilds-openbsd-x64.tar.gz
+
   publish:
-    needs: [quality, build, build_musl]
+    needs: [quality, build, build_musl, build_openbsd]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/publish.yml
     permissions:
