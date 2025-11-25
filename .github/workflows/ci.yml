@@ -157,8 +157,10 @@ jobs:
           operating_system: openbsd
           version: "7.8"
           architecture: x86-64
+          environment_variables: ELECTRON_SKIP_BINARY_DOWNLOAD
           run: |
             set -euo pipefail
+            export ELECTRON_SKIP_BINARY_DOWNLOAD=1
             sudo pkg_add node npm
             sudo npm install --global corepack@0.35.0
             sudo corepack enable
