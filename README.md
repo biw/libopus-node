@@ -4,7 +4,6 @@
 [![npm version](https://badgen.net/npm/v/libopus-node)](https://www.npmjs.com/package/libopus-node)
 [![npm downloads](https://badgen.net/npm/dt/libopus-node)](https://www.npmjs.com/package/libopus-node)
 
-
 `libopus-node` is a thin, modern wrapper around the official [libopus 1.5.2](https://opus-codec.org/release/stable/2024/04/12/libopus-1_5_2.html) reference implementation.
 
 It exposes a small JavaScript API backed by N-API native bindings so you can encode or decode Opus frames directly in Node.js without spawning external processes or shipping a separate binary.
@@ -13,7 +12,7 @@ It exposes a small JavaScript API backed by N-API native bindings so you can enc
 
 - **ESM-only**: the package uses native ES modules; you must `import` it (no `require()`).
 - **Prebuilt binaries**: GitHub Actions publishes binaries for Linux, macOS, Windows (including musl) so install usually finishes without a compiler.
-- **Node 20+**: built against current Node headers and includes prebuilds for the active LTS line.
+- **Node 24+**: built against current Node headers and includes prebuilds for the active LTS line.
 - **Minimal surface**: exposes an `OpusEncoder` class with encode/decode helpers plus passthrough CTL access—ideal for bots, streaming services, or testing harnesses that want full control over buffers.
 
 Prebuilt binaries are provided for the platforms listed below; you do not need a system libopus installed.
@@ -25,11 +24,9 @@ If no prebuild is available for your target, npm will fall back to `node-gyp-bui
 ## Installation
 
 ```bash
-yarn add libopus-node
+pnpm add libopus-node
 # or
 npm install libopus-node
-# or
-pnpm add libopus-node
 ```
 
 ---
@@ -135,7 +132,7 @@ const decoded = encoder.decode(packet);
 const samples = new Int16Array(
   decoded.buffer,
   decoded.byteOffset,
-  decoded.byteLength / Int16Array.BYTES_PER_ELEMENT
+  decoded.byteLength / Int16Array.BYTES_PER_ELEMENT,
 );
 
 // `samples.length` is frames * channels
@@ -226,7 +223,7 @@ If a prebuilt binary is not available for your platform, Node will attempt to bu
 This project is a complete rewrite of [`discordjs/opus`](https://github.com/discordjs/opus) with only the [`libopus/config`](https://github.com/biw/libopus-node/tree/main/libopus/config) and [`libopus/binding.gyp`](https://github.com/biw/libopus-node/blob/main/libopus/binding.gyp) being shared:
 
 - **ESM-first**: the original package targets CommonJS, while this fork is ESM-only with modern TypeScript definitions emitted from the source.
-- **Updated toolchain**: build scripts, GitHub workflows, and packaging have been rewritten to supply musl binaries, automated npm publishing, and Node 20+ headers.
+- **Updated toolchain**: build scripts, GitHub workflows, and packaging have been rewritten to supply musl binaries, automated npm publishing, and Node 24+ headers.
 - **Rewritten native wrapper**: the C++ addon (`opus_encoder.cpp`) was rewritten for RAII-style memory management, stricter parameter validation, lazy encoder/decoder init, and clearer error propagation (mapping libopus error codes to JS exceptions). The encode/decode paths now guard frame sizes, buffer alignment, and expose CTL helpers with bit-rate accessors, which keeps behavior deterministic across platforms.
 - **Native surface tweaks**: additional libopus APIs (packet extensions, CTL helpers) and better error reporting have been integrated into the binding layer.
 - **Repository layout**: dependencies, config headers, and prebuild infrastructure were heavily edited to streamline maintenance and make cross-platform builds reproducible.
