@@ -17,6 +17,10 @@
     "type": "git",
     "url": "git+https://github.com/biw/libopus-node.git"
   },
+  "files": [
+    "dist",
+    "prebuilds"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -26,10 +30,6 @@
       "import": "./dist/index.js"
     }
   },
-  "files": [
-    "dist",
-    "prebuilds"
-  ],
   "scripts": {
     "build-native": "node-gyp-build",
     "build-package": "vp pack",
