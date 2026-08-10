@@ -156,7 +156,7 @@ jobs:
         with:
           submodules: true
 
-      - name: Build on OpenBSD
+      - name: Start OpenBSD VM
         uses: cross-platform-actions/action@v1.4.0
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
@@ -165,18 +165,21 @@ jobs:
           version: "7.8"
           architecture: x86-64
           environment_variables: ELECTRON_SKIP_BINARY_DOWNLOAD
-          run: |
-            set -euo pipefail
-            export ELECTRON_SKIP_BINARY_DOWNLOAD=1
-            sudo pkg_add node npm
-            sudo npm install --global corepack@0.35.0
-            sudo corepack enable
-            pnpm install --frozen-lockfile
-            # vite-plus does not ship an OpenBSD binding. Quality checks and
-            # package builds run in the platform-native jobs above; this job
-            # verifies the OpenBSD prebuild itself.
-            pnpm prebuild
-            LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
+
+      - name: Build on OpenBSD
+        shell: cpa.sh {0}
+        run: |
+          set -euo pipefail
+          export ELECTRON_SKIP_BINARY_DOWNLOAD=1
+          sudo pkg_add node npm
+          sudo npm install --global corepack@0.35.0
+          sudo corepack enable
+          pnpm install --frozen-lockfile
+          # vite-plus does not ship an OpenBSD binding. Quality checks and
+          # package builds run in the platform-native jobs above; this job
+          # verifies the OpenBSD prebuild itself.
+          pnpm prebuild
+          LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
 
       - name: Archive OpenBSD prebuilds
         run: tar -czf prebuilds-openbsd-x64.tar.gz -C prebuilds .
