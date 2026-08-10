@@ -33,10 +33,9 @@ POSSIBILITY OF SUCH DAMAGE.
 /* Comment out the next line for floating-point code */
 /* #define FIXED_POINT 1 */
 
-/* AArch64 requires NEON and MSVC supplies the corresponding intrinsics.
- * Keep the generic saturation macros: libopus's AArch64 macro overrides use
- * NEON intrinsics in constant initializers, which MSVC does not accept. */
+/* AArch64 requires NEON and MSVC supplies the corresponding intrinsics. */
 #define OPUS_ARM_MAY_HAVE_NEON_INTR 1
+#define OPUS_ARM_PRESUME_AARCH64_NEON_INTR 1
 #define OPUS_ARM_PRESUME_NEON_INTR 1
 
 #define OPUS_BUILD 1
