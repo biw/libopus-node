@@ -110,19 +110,12 @@ jobs:
       - name: Remove unneeded build artifacts
         run: rm -rf build
 
-      - name: Download build artifacts
+      - name: Download N-API prebuild artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: prebuild-*
           merge-multiple: true
-          path: artifacts/builds
-
-      - name: Download musl artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: prebuild-musl-*
-          merge-multiple: true
-          path: artifacts/musl
+          path: artifacts/prebuilds
 
       - name: Expand prebuild archives
         run: |
@@ -130,7 +123,7 @@ jobs:
           shopt -s nullglob
           mkdir -p prebuilds
           found=false
-          for archive in artifacts/**/*.tar.gz; do
+          for archive in artifacts/prebuilds/*.tar.gz; do
             found=true
             tar -xzf "$archive" -C prebuilds
             rm -f "$archive"
