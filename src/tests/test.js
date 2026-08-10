@@ -15,6 +15,30 @@ const expectedPcmBytes = frameSize * channels * Int16Array.BYTES_PER_ELEMENT;
 
 const frame = fs.readFileSync(path.join(import.meta.dirname, "frame.opus"));
 
+function pcmEnergy(pcm) {
+  return new Int16Array(
+    pcm.buffer,
+    pcm.byteOffset,
+    pcm.byteLength / Int16Array.BYTES_PER_ELEMENT,
+  ).reduce((total, sample) => total + Math.abs(sample), 0);
+}
+
+function assertStereoInterleaving(pcm, message) {
+  const samples = new Int16Array(
+    pcm.buffer,
+    pcm.byteOffset,
+    pcm.byteLength / Int16Array.BYTES_PER_ELEMENT,
+  );
+  assert.strictEqual(samples.length % 2, 0, `${message}: expected interleaved stereo samples`);
+  for (let index = 0; index < samples.length; index += 2) {
+    assert.strictEqual(
+      samples[index],
+      samples[index + 1],
+      `${message}: channels differ at frame ${index / 2}`,
+    );
+  }
+}
+
 // The one-argument API remains the normal packet decode path.
 const opus = new OpusEncoder(sampleRate, channels);
 const decoded = opus.decode(frame);
@@ -26,6 +50,31 @@ const plcDecoder = new OpusEncoder(sampleRate, channels);
 plcDecoder.decode(frame);
 const concealed = plcDecoder.decode(null, { frameSize });
 assert.strictEqual(concealed.length, expectedPcmBytes, "PLC frame length is not 640");
+assert(pcmEnergy(concealed) > 10_000, "PLC should produce non-silent audio after decoder history");
+
+// The existing fixture is a mono packet. A stereo decoder must upmix it into
+// interleaved matching channels, including when recovering a lost packet.
+const stereoChannels = 2;
+const stereoExpectedPcmBytes = expectedPcmBytes * stereoChannels;
+const stereoPlcDecoder = new OpusEncoder(sampleRate, stereoChannels);
+const stereoDecoded = stereoPlcDecoder.decode(frame);
+assert.strictEqual(
+  stereoDecoded.length,
+  stereoExpectedPcmBytes,
+  "Stereo decoded frame length is not 1280",
+);
+assertStereoInterleaving(stereoDecoded, "Stereo decode");
+const stereoConcealed = stereoPlcDecoder.decode(null, { frameSize });
+assert.strictEqual(
+  stereoConcealed.length,
+  stereoExpectedPcmBytes,
+  "Stereo PLC frame length is not 1280",
+);
+assert(
+  pcmEnergy(stereoConcealed) > 20_000,
+  "Stereo PLC should produce non-silent audio after decoder history",
+);
+assertStereoInterleaving(stereoConcealed, "Stereo PLC");
 
 assert.throws(
   () => new OpusEncoder(sampleRate, channels).decode(null),
@@ -80,6 +129,19 @@ assert.notDeepStrictEqual(
   current,
   "FEC must decode the preceding frame, not the current packet",
 );
+
+const stereoFecDecoder = new OpusEncoder(fecSampleRate, stereoChannels);
+const stereoRecovered = stereoFecDecoder.decode(packetWithFec, {
+  fec: true,
+  frameSize: fecFrameSize,
+});
+assert.strictEqual(
+  stereoRecovered.length,
+  fecFrameSize * stereoChannels * Int16Array.BYTES_PER_ELEMENT,
+  "Stereo FEC frame length is not 3840",
+);
+assert(pcmEnergy(stereoRecovered) > 20_000, "Stereo FEC should recover non-silent audio");
+assertStereoInterleaving(stereoRecovered, "Stereo FEC");
 
 assert.throws(
   () => new OpusEncoder(fecSampleRate, channels).decode(packetWithFec, { fec: true }),
