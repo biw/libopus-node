@@ -1,6 +1,6 @@
 {
   "name": "libopus-node",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "libopus bindings for Node",
   "keywords": [
     "binary",
