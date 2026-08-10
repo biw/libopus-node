@@ -43,6 +43,7 @@ const encoder = new OpusEncoder(48000, 2);
 
 const encoded = encoder.encode(pcm);
 const decoded = encoder.decode(encoded);
+const decodedFloat = encoder.decodeFloat(encoded);
 ```
 
 ---
@@ -160,6 +161,37 @@ const current = encoder.decode(nextPacket);
 
 FEC must be enabled by the sender. If the packet has no FEC data, requesting
 `fec: true` falls back to PLC, as defined by libopus.
+
+---
+
+### `encoder.decodeFloat(packet: Buffer): Buffer`
+
+Decode a single Opus packet to 32-bit floating-point PCM.
+
+#### Input (decodeFloat)
+
+- `packet` – `Buffer` containing a single Opus packet (as returned by `encode`, or received from elsewhere).
+
+#### Output (decodeFloat)
+
+- Returns a `Buffer` containing IEEE 754 **float32 PCM** samples:
+
+  - Interleaved by channel.
+  - Native little-endian byte order on the supported platforms.
+  - Normalized approximately to the range `-1.0` to `1.0`.
+
+- The buffer contains four bytes per sample. Wrap it in a `Float32Array` to work with the samples directly:
+
+```js
+const decoded = encoder.decodeFloat(packet);
+const samples = new Float32Array(
+  decoded.buffer,
+  decoded.byteOffset,
+  decoded.byteLength / Float32Array.BYTES_PER_ELEMENT,
+);
+```
+
+`decode()` continues to return signed 16-bit PCM. Use `decodeFloat()` when the following audio pipeline expects floating-point samples and you want to avoid integer conversion in JavaScript.
 
 ---
 

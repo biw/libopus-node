@@ -66,6 +66,7 @@ private:
   // JS‑exposed methods
   Napi::Value Encode(const Napi::CallbackInfo &);
   Napi::Value Decode(const Napi::CallbackInfo &);
+  Napi::Value DecodeFloat(const Napi::CallbackInfo &);
   Napi::Value ApplyEncoderCTL(const Napi::CallbackInfo &);
   Napi::Value ApplyDecoderCTL(const Napi::CallbackInfo &);
   Napi::Value SetBitrate(const Napi::CallbackInfo &);
@@ -82,6 +83,7 @@ private:
   OpusEncoder *enc_{nullptr};
   OpusDecoder *dec_{nullptr};
   opus_int16 *outPcm_{nullptr};     // MAX_FRAME_SIZE * channels_
+  float *outPcmFloat_{nullptr};     // MAX_FRAME_SIZE * channels_
   unsigned char *outOpus_{nullptr}; // MAX_PACKET_SIZE
 };
 
@@ -100,6 +102,7 @@ OpusEncoderWrap::OpusEncoderWrap(const Napi::CallbackInfo &info) : Napi::ObjectW
   channels_ = info[1].ToNumber().Int32Value();
 
   outPcm_ = new opus_int16[channels_ * MAX_FRAME_SIZE]();
+  outPcmFloat_ = new float[channels_ * MAX_FRAME_SIZE]();
   outOpus_ = new unsigned char[MAX_PACKET_SIZE]();
 }
 
@@ -110,6 +113,7 @@ OpusEncoderWrap::~OpusEncoderWrap()
   if (dec_)
     opus_decoder_destroy(dec_);
   delete[] outPcm_;
+  delete[] outPcmFloat_;
   delete[] outOpus_;
 }
 
@@ -294,6 +298,36 @@ Napi::Value OpusEncoderWrap::Decode(const Napi::CallbackInfo &info)
 }
 
 // -----------------------------------------------------------------------------
+// Decode Opus packet -> 32-bit float PCM buffer
+// -----------------------------------------------------------------------------
+Napi::Value OpusEncoderWrap::DecodeFloat(const Napi::CallbackInfo &info)
+{
+  Napi::Env env = info.Env();
+  if (info.Length() < 1 || !info[0].IsBuffer())
+  {
+    Napi::TypeError::New(env, "Argument must be a Buffer").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  if (EnsureDecoder() != OPUS_OK)
+  {
+    Napi::Error::New(env, "Failed to create libopus decoder").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  Napi::Buffer<unsigned char> buf = info[0].As<Napi::Buffer<unsigned char>>();
+  int dlen = opus_decode_float(dec_, buf.Data(), buf.Length(), outPcmFloat_, MAX_FRAME_SIZE, 0);
+  if (dlen < 0)
+  {
+    Napi::Error::New(env, StrError(dlen)).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  size_t bytes = static_cast<size_t>(dlen) * channels_ * sizeof(float);
+  return Napi::Buffer<char>::Copy(env, reinterpret_cast<char *>(outPcmFloat_), bytes);
+}
+
+// -----------------------------------------------------------------------------
 // CTL helpers (encoder / decoder generic)
 // -----------------------------------------------------------------------------
 Napi::Value OpusEncoderWrap::ApplyEncoderCTL(const Napi::CallbackInfo &info)
@@ -403,6 +437,7 @@ Napi::Object OpusEncoderWrap::Init(Napi::Env env, Napi::Object exports)
   Napi::Function ctor = Napi::ObjectWrap<OpusEncoderWrap>::DefineClass(env, "OpusEncoder", {
                                                                                                InstanceMethod("encode", &OpusEncoderWrap::Encode),
                                                                                                InstanceMethod("decode", &OpusEncoderWrap::Decode),
+                                                                                               InstanceMethod("decodeFloat", &OpusEncoderWrap::DecodeFloat),
                                                                                                InstanceMethod("applyEncoderCTL", &OpusEncoderWrap::ApplyEncoderCTL),
                                                                                                InstanceMethod("applyDecoderCTL", &OpusEncoderWrap::ApplyDecoderCTL),
                                                                                                InstanceMethod("setBitrate", &OpusEncoderWrap::SetBitrate),

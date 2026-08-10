@@ -155,4 +155,66 @@ assert.throws(
   "FEC must reject a null packet",
 );
 
+const floatDecoder = new OpusEncoder(sampleRate, channels);
+const decodedFloat = floatDecoder.decodeFloat(frame);
+
+assert.strictEqual(decodedFloat.length, 1_280, "Decoded float32 frame length is not 1280");
+
+const floatSamples = new Float32Array(
+  decodedFloat.buffer,
+  decodedFloat.byteOffset,
+  decodedFloat.byteLength / Float32Array.BYTES_PER_ELEMENT,
+);
+
+assert(floatSamples.every(Number.isFinite), "Decoded float32 frame contains a non-finite sample");
+assert(
+  floatSamples.some((sample) => sample !== 0),
+  "Decoded float32 frame contains only silence",
+);
+assert(
+  floatSamples.every(
+    (sample, index) =>
+      Math.abs(sample - decoded.readInt16LE(index * Int16Array.BYTES_PER_ELEMENT) / 32_768) <=
+      1 / 32_768,
+  ),
+  "Decoded float32 samples do not match the signed 16-bit decode",
+);
+
+const stereoFloatDecoder = new OpusEncoder(sampleRate, stereoChannels);
+const decodedStereoFloat = stereoFloatDecoder.decodeFloat(frame);
+
+assert.strictEqual(
+  decodedStereoFloat.length,
+  2_560,
+  "Decoded stereo float32 frame length is not 2560",
+);
+
+const stereoFloatSamples = new Float32Array(
+  decodedStereoFloat.buffer,
+  decodedStereoFloat.byteOffset,
+  decodedStereoFloat.byteLength / Float32Array.BYTES_PER_ELEMENT,
+);
+
+assert(
+  stereoFloatSamples.every(Number.isFinite),
+  "Decoded stereo float32 frame contains a non-finite sample",
+);
+assert(
+  stereoFloatSamples.every(
+    (sample, index) => index % 2 === 0 || sample === stereoFloatSamples[index - 1],
+  ),
+  "Decoded stereo float32 frame is not interleaved as matching left/right samples",
+);
+
+assert.throws(
+  () => floatDecoder.decodeFloat(null),
+  /Argument must be a Buffer/,
+  "decodeFloat should reject null",
+);
+assert.throws(
+  () => floatDecoder.decodeFloat("not a buffer"),
+  /Argument must be a Buffer/,
+  "decodeFloat should reject non-Buffer values",
+);
+
 console.log("Passed");

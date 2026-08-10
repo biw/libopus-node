@@ -38,6 +38,11 @@ export interface OpusEncoder {
    */
   decode(packet: Buffer, options: OpusFecDecodeOptions): Buffer;
   decode(packet: null, options: OpusPlcDecodeOptions): Buffer;
+  /**
+   * Decodes the given Opus buffer to PCM 32-bit floating-point little-endian.
+   * @param buf Opus buffer
+   */
+  decodeFloat(buf: Buffer): Buffer;
   applyEncoderCTL(ctl: number, value: number): void;
   applyDecoderCTL(ctl: number, value: number): void;
   setBitrate(bitrate: number): void;
