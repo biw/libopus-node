@@ -264,8 +264,7 @@ jobs:
               const { createRequire } = require("node:module");
               const path = require("node:path");
 
-              const entry = require.resolve("libopus-node");
-              const packageRoot = path.resolve(path.dirname(entry), "..");
+              const packageRoot = path.resolve("node_modules/libopus-node");
               const packageRequire = createRequire(path.join(packageRoot, "package.json"));
               const selected = packageRequire("node-gyp-build").resolve(packageRoot);
 
