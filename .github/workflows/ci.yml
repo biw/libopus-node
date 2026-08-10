@@ -313,6 +313,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
@@ -366,6 +369,8 @@ jobs:
             node:24-alpine \
             sh -lc '
               set -euo pipefail
+              npm install --global corepack@0.35.0
+              corepack enable
               node scripts/verify-packed-package.mjs artifacts/package
             '
 
@@ -395,6 +400,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo pkg_add node npm
+          sudo npm install --global corepack@0.35.0
+          sudo corepack enable
           LIBOPUS_EXPECTED_PLATFORM=openbsd \
           LIBOPUS_EXPECTED_ARCH=x64 \
           LIBOPUS_EXPECTED_LIBC=glibc \
