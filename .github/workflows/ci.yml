@@ -140,8 +140,48 @@ jobs:
           name: prebuild-musl-node${{ matrix.node }}
           path: prebuilds-linux-musl-node${{ matrix.node }}.tar.gz
 
+  build_openbsd:
+    name: Build on OpenBSD x86-64
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Build on OpenBSD
+        uses: cross-platform-actions/action@v0.30.0
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        with:
+          operating_system: openbsd
+          version: "7.8"
+          architecture: x86-64
+          environment_variables: ELECTRON_SKIP_BINARY_DOWNLOAD
+          run: |
+            set -euo pipefail
+            export ELECTRON_SKIP_BINARY_DOWNLOAD=1
+            sudo pkg_add node npm
+            sudo npm install --global corepack@0.35.0
+            sudo corepack enable
+            pnpm install --frozen-lockfile
+            # vite-plus does not ship an OpenBSD binding. Quality checks and
+            # package builds run in the platform-native jobs above; this job
+            # verifies the OpenBSD prebuild itself.
+            pnpm prebuild
+            LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
+
+      - name: Archive OpenBSD prebuilds
+        run: tar -czf prebuilds-openbsd-x64.tar.gz -C prebuilds .
+
+      - name: Upload OpenBSD artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuild-openbsd-x64
+          path: prebuilds-openbsd-x64.tar.gz
+
   publish:
-    needs: [quality, build, build_musl]
+    needs: [quality, build, build_musl, build_openbsd]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/publish.yml
     permissions:

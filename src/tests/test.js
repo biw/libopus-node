@@ -1,7 +1,12 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { OpusEncoder } from "../../dist/index.js";
+import nodeGypBuild from "node-gyp-build";
+
+const { OpusEncoder } =
+  process.env.LIBOPUS_TEST_NATIVE === "1"
+    ? nodeGypBuild(path.resolve(import.meta.dirname, "../.."))
+    : await import("../../dist/index.js");
 
 const opus = new OpusEncoder(16_000, 1);
 
