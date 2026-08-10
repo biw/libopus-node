@@ -165,10 +165,11 @@ jobs:
             sudo npm install --global corepack@0.35.0
             sudo corepack enable
             pnpm install --frozen-lockfile
-            pnpm check
-            pnpm build-package
+            # vite-plus does not ship an OpenBSD binding. Quality checks and
+            # package builds run in the platform-native jobs above; this job
+            # verifies the OpenBSD prebuild itself.
             pnpm prebuild
-            pnpm test
+            LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
 
       - name: Archive OpenBSD prebuilds
         run: tar -czf prebuilds-openbsd-x64.tar.gz -C prebuilds .
