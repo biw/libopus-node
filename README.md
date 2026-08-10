@@ -138,6 +138,29 @@ const samples = new Int16Array(
 // `samples.length` is frames * channels
 ```
 
+#### Packet loss concealment and FEC
+
+`decode()` also supports packet loss recovery. These modes require the exact
+number of samples per channel in the missing packet. The value must be a
+multiple of 2.5 ms at the decoder's sample rate (for example, `960` is 20 ms
+at 48 kHz) and cannot exceed 120 ms.
+
+```js
+const frameSize = 960; // 20 ms per channel at 48 kHz
+
+// Recover a lost packet immediately with packet loss concealment (PLC).
+const concealed = encoder.decode(null, { frameSize });
+
+// Or, when the next packet carries in-band FEC, recover the preceding packet.
+const recovered = encoder.decode(nextPacket, { fec: true, frameSize });
+
+// Decode that next packet normally after its FEC data has been consumed.
+const current = encoder.decode(nextPacket);
+```
+
+FEC must be enabled by the sender. If the packet has no FEC data, requesting
+`fec: true` falls back to PLC, as defined by libopus.
+
 ---
 
 ### `encoder.setBitrate(bitrate: number): number`

@@ -3,6 +3,27 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import nodeGypBuild from "node-gyp-build";
 
+export interface OpusFecDecodeOptions {
+  /**
+   * Decode in-band FEC from this packet for the immediately preceding lost
+   * packet. Requires `frameSize`.
+   */
+  fec: true;
+  /**
+   * The exact number of samples per channel in the missing packet. Required
+   * for FEC and packet loss concealment; it must be a 2.5 ms multiple.
+   */
+  frameSize: number;
+}
+
+export interface OpusPlcDecodeOptions {
+  /**
+   * The exact number of samples per channel in the missing packet. It must be
+   * a 2.5 ms multiple.
+   */
+  frameSize: number;
+}
+
 export interface OpusEncoder {
   encode(buf: Buffer): Buffer;
   /**
@@ -10,6 +31,13 @@ export interface OpusEncoder {
    * @param buf Opus buffer
    */
   decode(buf: Buffer): Buffer;
+  /**
+   * Decodes in-band FEC from an Opus packet, or uses packet loss concealment
+   * when `packet` is null. FEC and packet loss concealment require the exact
+   * missing frame size, in samples per channel.
+   */
+  decode(packet: Buffer, options: OpusFecDecodeOptions): Buffer;
+  decode(packet: null, options: OpusPlcDecodeOptions): Buffer;
   applyEncoderCTL(ctl: number, value: number): void;
   applyDecoderCTL(ctl: number, value: number): void;
   setBitrate(bitrate: number): void;

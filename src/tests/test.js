@@ -8,11 +8,89 @@ const { OpusEncoder } =
     ? nodeGypBuild(path.resolve(import.meta.dirname, "../.."))
     : await import("../../dist/index.js");
 
-const opus = new OpusEncoder(16_000, 1);
+const sampleRate = 16_000;
+const channels = 1;
+const frameSize = 320;
+const expectedPcmBytes = frameSize * channels * Int16Array.BYTES_PER_ELEMENT;
 
 const frame = fs.readFileSync(path.join(import.meta.dirname, "frame.opus"));
 
+// The one-argument API remains the normal packet decode path.
+const opus = new OpusEncoder(sampleRate, channels);
 const decoded = opus.decode(frame);
+assert.strictEqual(decoded.length, expectedPcmBytes, "Decoded frame length is not 640");
 
-assert(decoded.length === 640, "Decoded frame length is not 640");
+// A null packet invokes packet loss concealment for the requested missing
+// duration. Decoding one valid packet first gives the decoder PLC history.
+const plcDecoder = new OpusEncoder(sampleRate, channels);
+plcDecoder.decode(frame);
+const concealed = plcDecoder.decode(null, { frameSize });
+assert.strictEqual(concealed.length, expectedPcmBytes, "PLC frame length is not 640");
+
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).decode(null),
+  /frameSize is required/,
+  "PLC must require an explicit missing frame size",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).decode(null, { frameSize: frameSize + 1 }),
+  /multiple of 2.5 ms/,
+  "PLC frame size must be a 2.5 ms multiple",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).decode(null, { frameSize: 1_921 }),
+  /maximum 120 ms frame size/,
+  "PLC frame size must not exceed 120 ms",
+);
+
+// This is the second packet of a 48 kHz, 20 ms libopus stream encoded with
+// in-band FEC. It lets the native regression test exercise FEC without using
+// the addon encoder, which keeps the decoder test isolated from encoder logic.
+const fecSampleRate = 48_000;
+const fecFrameSize = 960;
+const packetWithFec = Buffer.from(
+  "SMKIXWwRO6ADspF8O/7m+usoApNXAq1y8zuwT35zZOoKLJ9sEFflSpMONnQHCvAu1wl0SxsCLPt6dJKA",
+  "base64",
+);
+
+const fecDecoder = new OpusEncoder(fecSampleRate, channels);
+const recovered = fecDecoder.decode(packetWithFec, { fec: true, frameSize: fecFrameSize });
+assert.strictEqual(
+  recovered.length,
+  fecFrameSize * Int16Array.BYTES_PER_ELEMENT,
+  "FEC frame length is not 1920",
+);
+assert(
+  new Int16Array(recovered.buffer, recovered.byteOffset, recovered.byteLength / 2).some(
+    (sample) => sample !== 0,
+  ),
+  "FEC did not recover the previous non-silent packet",
+);
+
+// FEC consumes the redundant data; decode the same packet normally to advance
+// the decoder to the current packet.
+const current = fecDecoder.decode(packetWithFec);
+assert.strictEqual(
+  current.length,
+  fecFrameSize * Int16Array.BYTES_PER_ELEMENT,
+  "Current frame length is not 1920",
+);
+assert.notDeepStrictEqual(
+  recovered,
+  current,
+  "FEC must decode the preceding frame, not the current packet",
+);
+
+assert.throws(
+  () => new OpusEncoder(fecSampleRate, channels).decode(packetWithFec, { fec: true }),
+  /frameSize is required/,
+  "FEC must require an explicit missing frame size",
+);
+assert.throws(
+  () =>
+    new OpusEncoder(fecSampleRate, channels).decode(null, { fec: true, frameSize: fecFrameSize }),
+  /requires a packet Buffer/,
+  "FEC must reject a null packet",
+);
+
 console.log("Passed");
