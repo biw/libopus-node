@@ -92,12 +92,18 @@ jobs:
           path: prebuilds-${{ matrix.os }}.tar.gz
 
   build_musl:
-    name: Build on Alpine Linux with Node ${{ matrix.node }}
-    runs-on: ubuntu-22.04
+    name: Build on Alpine Linux (${{ matrix.architecture }}) with Node ${{ matrix.node }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24, 26]
+        architecture: [x64, arm64]
+        include:
+          - architecture: x64
+            runner: ubuntu-22.04
+          - architecture: arm64
+            runner: ubuntu-22.04-arm
 
     steps:
       - name: Checkout repository
@@ -131,14 +137,14 @@ jobs:
 
       - name: Archive musl prebuilds
         if: matrix.node == 24
-        run: tar -czf prebuilds-linux-musl-node${{ matrix.node }}.tar.gz -C prebuilds .
+        run: tar -czf prebuilds-linux-${{ matrix.architecture }}-musl-node${{ matrix.node }}.tar.gz -C prebuilds .
 
       - name: Upload musl artifact
         if: matrix.node == 24
         uses: actions/upload-artifact@v4
         with:
-          name: prebuild-musl-node${{ matrix.node }}
-          path: prebuilds-linux-musl-node${{ matrix.node }}.tar.gz
+          name: prebuild-musl-linux-${{ matrix.architecture }}-node${{ matrix.node }}
+          path: prebuilds-linux-${{ matrix.architecture }}-musl-node${{ matrix.node }}.tar.gz
 
   build_openbsd:
     name: Build on OpenBSD x86-64
