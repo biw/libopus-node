@@ -3,6 +3,7 @@
 // Build this as part of the node‑gyp addon (binding name: opus).
 
 #include <napi.h>
+#include <cmath>
 #include <cstring>
 #include "../libopus/opus/include/opus.h"
 
@@ -11,6 +12,17 @@
 // -----------------------------------------------------------------------------
 static constexpr int MAX_FRAME_SIZE = 5760;  // 120 ms @ 48 kHz mono
 static constexpr int MAX_PACKET_SIZE = 1276; // per Opus spec
+static constexpr int MAX_FRAME_DURATION_MS = 120;
+
+static int MaxFrameSizeForRate(opus_int32 rate)
+{
+  return rate * MAX_FRAME_DURATION_MS / 1000;
+}
+
+static int SamplesPer2Point5ms(opus_int32 rate)
+{
+  return rate / 400;
+}
 
 // -----------------------------------------------------------------------------
 // Utility: translate libopus error codes to strings
@@ -179,9 +191,9 @@ Napi::Value OpusEncoderWrap::Encode(const Napi::CallbackInfo &info)
 Napi::Value OpusEncoderWrap::Decode(const Napi::CallbackInfo &info)
 {
   Napi::Env env = info.Env();
-  if (info.Length() < 1 || !info[0].IsBuffer())
+  if (info.Length() < 1 || (!info[0].IsBuffer() && !info[0].IsNull()))
   {
-    Napi::TypeError::New(env, "Argument must be a Buffer").ThrowAsJavaScriptException();
+    Napi::TypeError::New(env, "Argument must be a Buffer or null for packet loss concealment").ThrowAsJavaScriptException();
     return env.Null();
   }
 
@@ -191,8 +203,90 @@ Napi::Value OpusEncoderWrap::Decode(const Napi::CallbackInfo &info)
     return env.Null();
   }
 
-  Napi::Buffer<unsigned char> buf = info[0].As<Napi::Buffer<unsigned char>>();
-  int dlen = opus_decode(dec_, buf.Data(), buf.Length(), outPcm_, MAX_FRAME_SIZE, 0);
+  const bool packetLoss = info[0].IsNull();
+  bool decodeFec = false;
+  bool hasFrameSize = false;
+  int frameSize = MaxFrameSizeForRate(rate_);
+
+  if (info.Length() > 1 && !info[1].IsUndefined())
+  {
+    if (!info[1].IsObject() || info[1].IsNull() || info[1].IsBuffer())
+    {
+      Napi::TypeError::New(env, "Decode options must be an object").ThrowAsJavaScriptException();
+      return env.Null();
+    }
+
+    Napi::Object options = info[1].As<Napi::Object>();
+    if (options.Has("fec"))
+    {
+      Napi::Value fec = options.Get("fec");
+      if (!fec.IsUndefined())
+      {
+        if (!fec.IsBoolean())
+        {
+          Napi::TypeError::New(env, "options.fec must be a boolean").ThrowAsJavaScriptException();
+          return env.Null();
+        }
+        decodeFec = fec.As<Napi::Boolean>().Value();
+      }
+    }
+
+    if (options.Has("frameSize"))
+    {
+      Napi::Value requestedFrameSize = options.Get("frameSize");
+      if (!requestedFrameSize.IsUndefined())
+      {
+        if (!requestedFrameSize.IsNumber())
+        {
+          Napi::TypeError::New(env, "options.frameSize must be a number").ThrowAsJavaScriptException();
+          return env.Null();
+        }
+
+        double value = requestedFrameSize.As<Napi::Number>().DoubleValue();
+        int maxFrameSize = MaxFrameSizeForRate(rate_);
+        if (!std::isfinite(value) || std::floor(value) != value || value < 1 || value > maxFrameSize)
+        {
+          Napi::RangeError::New(env, "options.frameSize must be an integer between 1 and the maximum 120 ms frame size").ThrowAsJavaScriptException();
+          return env.Null();
+        }
+        frameSize = static_cast<int>(value);
+        hasFrameSize = true;
+      }
+    }
+  }
+
+  if (packetLoss && decodeFec)
+  {
+    Napi::TypeError::New(env, "FEC decoding requires a packet Buffer").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  if ((packetLoss || decodeFec) && !hasFrameSize)
+  {
+    Napi::TypeError::New(env, "options.frameSize is required when decoding FEC or packet loss concealment").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  if (packetLoss || decodeFec)
+  {
+    int samplesPer2Point5ms = SamplesPer2Point5ms(rate_);
+    if (frameSize % samplesPer2Point5ms != 0)
+    {
+      Napi::RangeError::New(env, "options.frameSize must be a multiple of 2.5 ms when decoding FEC or packet loss concealment").ThrowAsJavaScriptException();
+      return env.Null();
+    }
+  }
+
+  const unsigned char *data = nullptr;
+  opus_int32 length = 0;
+  if (!packetLoss)
+  {
+    Napi::Buffer<unsigned char> buf = info[0].As<Napi::Buffer<unsigned char>>();
+    data = buf.Data();
+    length = static_cast<opus_int32>(buf.Length());
+  }
+
+  int dlen = opus_decode(dec_, data, length, outPcm_, frameSize, decodeFec ? 1 : 0);
   if (dlen < 0)
   {
     Napi::Error::New(env, StrError(dlen)).ThrowAsJavaScriptException();
