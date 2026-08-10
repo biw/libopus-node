@@ -227,6 +227,24 @@
                         ],
                     }
                 ],
+                [
+                    "OS==\"win\" and target_arch==\"arm64\"",
+                    {
+                        # MSVC's C compiler cannot fold the floating-point
+                        # constants in these upstream tables on ARM64 (C2099).
+                        # Compile the two table translation units as C++ instead.
+                        "sources!": [
+                            "opus/celt/quant_bands.c",
+                            "opus/silk/tables_NLSF_CB_WB.c",
+                            "opus/silk/tables_NLSF_CB_NB_MB.c",
+                        ],
+                        "sources": [
+                            "win/arm64/quant_bands.cc",
+                            "win/arm64/tables_NLSF_CB_WB.cc",
+                            "win/arm64/tables_NLSF_CB_NB_MB.cc",
+                        ],
+                    }
+                ],
             ],
         },
     ],

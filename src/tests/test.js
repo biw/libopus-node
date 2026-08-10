@@ -1,12 +1,18 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import nodeGypBuild from "node-gyp-build";
+import { pathToFileURL } from "node:url";
 
-const { OpusEncoder } =
-  process.env.LIBOPUS_TEST_NATIVE === "1"
-    ? nodeGypBuild(path.resolve(import.meta.dirname, "../.."))
+const packageRoot = process.env.LIBOPUS_TEST_PACKAGE_ROOT;
+const { OpusEncoder } = packageRoot
+  ? await loadPackage(packageRoot)
+  : process.env.LIBOPUS_TEST_NATIVE === "1"
+    ? (await import("node-gyp-build")).default(path.resolve(import.meta.dirname, "../.."))
     : await import("../../dist/index.js");
+
+async function loadPackage(root) {
+  return import(pathToFileURL(path.join(root, "dist/index.js")).href);
+}
 
 const sampleRate = 16_000;
 const channels = 1;

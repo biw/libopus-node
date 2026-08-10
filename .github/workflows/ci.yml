@@ -51,6 +51,7 @@ jobs:
           - ubuntu-22.04
           - ubuntu-22.04-arm
           - windows-2022
+          - windows-11-arm
 
     steps:
       - name: Checkout repository
@@ -76,6 +77,13 @@ jobs:
       - name: Build N-API prebuilds
         if: matrix.node == 24
         run: pnpm prebuild
+
+      - name: Test selected N-API prebuild
+        if: matrix.node == 24
+        env:
+          PREBUILDS_ONLY: "1"
+          LIBOPUS_TEST_NATIVE: "1"
+        run: pnpm test-native
 
       - name: Run tests
         run: pnpm test
@@ -131,7 +139,8 @@ jobs:
               if [ "${{ matrix.node }}" = "24" ]; then
                 # Build N-API prebuilds for musl, tagging libc so node-gyp-build
                 # can prefer them on Alpine.
-                pnpm prebuild
+                pnpm prebuild &&
+                PREBUILDS_ONLY=1 LIBOPUS_TEST_NATIVE=1 pnpm test-native
               fi &&
               pnpm test
             '
@@ -179,7 +188,7 @@ jobs:
           # package builds run in the platform-native jobs above; this job
           # verifies the OpenBSD prebuild itself.
           pnpm prebuild
-          LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
+          PREBUILDS_ONLY=1 LIBOPUS_TEST_NATIVE=1 node src/tests/test.js
 
       - name: Archive OpenBSD prebuilds
         run: tar -czf prebuilds-openbsd-x64.tar.gz -C prebuilds .
@@ -190,10 +199,10 @@ jobs:
           name: prebuild-openbsd-x64
           path: prebuilds-openbsd-x64.tar.gz
 
-  verify_release_artifact:
-    name: Verify packed release on Alpine Linux arm64
+  package_release_candidate:
+    name: Assemble packed release candidate
     needs: [quality, build, build_musl, build_openbsd]
-    runs-on: ubuntu-22.04-arm
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -255,47 +264,159 @@ jobs:
             exit 1
           fi
 
-      - name: Verify the packed module in native Alpine arm64
+      - name: Upload packed release candidate
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-candidate
+          path: artifacts/package/*.tgz
+
+  verify_release_artifact:
+    name: Verify packed release on ${{ matrix.name }}
+    needs: package_release_candidate
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux glibc x64
+            runner: ubuntu-22.04
+            platform: linux
+            architecture: x64
+            libc: glibc
+          - name: Linux glibc arm64
+            runner: ubuntu-22.04-arm
+            platform: linux
+            architecture: arm64
+            libc: glibc
+          - name: macOS x64
+            runner: macos-15-intel
+            platform: darwin
+            architecture: x64
+            libc: glibc
+          - name: macOS arm64
+            runner: macos-15
+            platform: darwin
+            architecture: arm64
+            libc: glibc
+          - name: Windows x64
+            runner: windows-2022
+            platform: win32
+            architecture: x64
+            libc: glibc
+          - name: Windows arm64
+            runner: windows-11-arm
+            platform: win32
+            architecture: arm64
+            libc: glibc
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Download packed release candidate
+        uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: artifacts/package
+
+      - name: Install and test the packed module
+        env:
+          LIBOPUS_EXPECTED_PLATFORM: ${{ matrix.platform }}
+          LIBOPUS_EXPECTED_ARCH: ${{ matrix.architecture }}
+          LIBOPUS_EXPECTED_LIBC: ${{ matrix.libc }}
+        run: node scripts/verify-packed-package.mjs artifacts/package
+
+  verify_release_artifact_musl:
+    name: Verify packed release on Alpine Linux ${{ matrix.architecture }}
+    needs: package_release_candidate
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: ubuntu-22.04
+          - architecture: arm64
+            runner: ubuntu-22.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download packed release candidate
+        uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: artifacts/package
+
+      - name: Install and test the packed module in Alpine
         run: |
           set -euo pipefail
-          tar -tzf artifacts/package/*.tgz | grep -E '^package/prebuilds/linux-arm64/.*\.musl\.node$'
           docker run --rm \
-            -v "${{ github.workspace }}/artifacts/package:/package:ro" \
+            -v "${{ github.workspace }}:/work:ro" \
+            -w /work \
+            -e LIBOPUS_EXPECTED_PLATFORM=linux \
+            -e LIBOPUS_EXPECTED_ARCH=${{ matrix.architecture }} \
+            -e LIBOPUS_EXPECTED_LIBC=musl \
             node:24-alpine \
             sh -lc '
               set -euo pipefail
-              test "$(uname -m)" = aarch64
-              mkdir /consumer
-              cd /consumer
-              npm init --yes >/dev/null
-              npm install --foreground-scripts /package/*.tgz
-              node - <<"NODE"
-              const assert = require("node:assert");
-              const fs = require("node:fs");
-              const { createRequire } = require("node:module");
-              const path = require("node:path");
-
-              const packageRoot = path.resolve("node_modules/libopus-node");
-              const packageRequire = createRequire(path.join(packageRoot, "package.json"));
-              const selected = packageRequire("node-gyp-build").resolve(packageRoot);
-
-              assert.match(selected, /\/prebuilds\/linux-arm64\/.*\.musl\.node$/);
-              assert(!fs.existsSync(path.join(packageRoot, "build")));
-              console.log(`Selected Alpine arm64 musl prebuild: ${selected}`);
-          NODE
-              node --input-type=module -e "
-                import { OpusEncoder } from \"libopus-node\";
-                const encoder = new OpusEncoder(16_000, 1);
-                const pcm = Buffer.alloc(640);
-                for (let i = 0; i < 320; i++) {
-                  pcm.writeInt16LE(Math.round(12_000 * Math.sin((2 * Math.PI * i) / 40)), i * 2);
-                }
-                if (encoder.encode(pcm).length === 0) throw new Error(\"Encoder produced no packet\");
-              "
+              npm install --global corepack@0.35.0
+              corepack enable
+              node scripts/verify-packed-package.mjs artifacts/package
             '
 
+  verify_release_artifact_openbsd:
+    name: Verify packed release on OpenBSD x86-64
+    needs: package_release_candidate
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download packed release candidate
+        uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: artifacts/package
+
+      - name: Start OpenBSD VM
+        uses: cross-platform-actions/action@v1.4.0
+        with:
+          operating_system: openbsd
+          version: "7.8"
+          architecture: x86-64
+
+      - name: Install and test the packed module on OpenBSD
+        shell: cpa.sh {0}
+        run: |
+          set -euo pipefail
+          sudo pkg_add node npm
+          sudo npm install --global corepack@0.35.0
+          sudo corepack enable
+          LIBOPUS_EXPECTED_PLATFORM=openbsd \
+          LIBOPUS_EXPECTED_ARCH=x64 \
+          LIBOPUS_EXPECTED_LIBC=glibc \
+          node scripts/verify-packed-package.mjs artifacts/package
+
   publish:
-    needs: [quality, build, build_musl, build_openbsd, verify_release_artifact]
+    needs:
+      - quality
+      - build
+      - build_musl
+      - build_openbsd
+      - package_release_candidate
+      - verify_release_artifact
+      - verify_release_artifact_musl
+      - verify_release_artifact_openbsd
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/publish.yml
     permissions:
