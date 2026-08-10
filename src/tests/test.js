@@ -39,4 +39,37 @@ assert(
   ),
   "Decoded float32 samples do not match the signed 16-bit decode",
 );
+
+const stereoFloatDecoder = new OpusEncoder(16_000, 2);
+const decodedStereoFloat = stereoFloatDecoder.decodeFloat(frame);
+
+assert(decodedStereoFloat.length === 2_560, "Decoded stereo float32 frame length is not 2560");
+
+const stereoFloatSamples = new Float32Array(
+  decodedStereoFloat.buffer,
+  decodedStereoFloat.byteOffset,
+  decodedStereoFloat.byteLength / Float32Array.BYTES_PER_ELEMENT,
+);
+
+assert(
+  stereoFloatSamples.every(Number.isFinite),
+  "Decoded stereo float32 frame contains a non-finite sample",
+);
+assert(
+  stereoFloatSamples.every(
+    (sample, index) => index % 2 === 0 || sample === stereoFloatSamples[index - 1],
+  ),
+  "Decoded stereo float32 frame is not interleaved as matching left/right samples",
+);
+
+assert.throws(
+  () => floatDecoder.decodeFloat(null),
+  /Argument must be a Buffer/,
+  "decodeFloat should reject null",
+);
+assert.throws(
+  () => floatDecoder.decodeFloat("not a buffer"),
+  /Argument must be a Buffer/,
+  "decodeFloat should reject non-Buffer values",
+);
 console.log("Passed");
