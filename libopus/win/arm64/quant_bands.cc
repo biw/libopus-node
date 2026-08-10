@@ -3,4 +3,6 @@
  * in this upstream table. Compiling the original translation unit as C++
  * preserves the table contents while allowing those initializers.
  */
+extern "C" {
 #include "../../opus/celt/quant_bands.c"
+}
