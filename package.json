@@ -1,6 +1,6 @@
 {
   "name": "libopus-node",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "libopus bindings for Node",
   "keywords": [
     "binary",
@@ -17,6 +17,10 @@
     "type": "git",
     "url": "git+https://github.com/biw/libopus-node.git"
   },
+  "files": [
+    "dist",
+    "prebuilds"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -27,7 +31,6 @@
     }
   },
   "scripts": {
-    "install": "node-gyp-build",
     "build-native": "node-gyp-build",
     "build-package": "vp pack",
     "build": "vp run build-native && vp pack",

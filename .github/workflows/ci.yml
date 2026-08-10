@@ -247,6 +247,14 @@ jobs:
           mkdir -p artifacts/package
           npm pack --ignore-scripts --pack-destination artifacts/package
 
+      - name: Verify package excludes native build sources
+        run: |
+          set -euo pipefail
+          if tar -tzf artifacts/package/*.tgz | grep -Eq '^package/(binding\.gyp|libopus/|src/)'; then
+            echo "Release package must contain only prebuilt native binaries." >&2
+            exit 1
+          fi
+
       - name: Verify the packed module in native Alpine arm64
         run: |
           set -euo pipefail
