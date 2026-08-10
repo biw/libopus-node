@@ -52,6 +52,10 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+          # This job does not install dependencies. Disable setup-node's
+          # automatic package-manager cache, which otherwise probes pnpm
+          # before the publish job installs it.
+          package-manager-cache: false
 
       - name: Check if version should be published
         if: steps.revision.outputs.is_current == 'true'
