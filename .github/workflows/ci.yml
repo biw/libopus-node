@@ -92,12 +92,19 @@ jobs:
           path: prebuilds-${{ matrix.os }}.tar.gz
 
   build_musl:
-    name: Build on Alpine Linux with Node ${{ matrix.node }}
-    runs-on: ubuntu-22.04
+    name: Build on Alpine Linux (${{ matrix.architecture }}) with Node ${{ matrix.node }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24, 26]
+        # Native runners let prebuildify detect each architecture and musl libc.
+        architecture: [x64, arm64]
+        include:
+          - architecture: x64
+            runner: ubuntu-22.04
+          - architecture: arm64
+            runner: ubuntu-22.04-arm
 
     steps:
       - name: Checkout repository
@@ -131,14 +138,14 @@ jobs:
 
       - name: Archive musl prebuilds
         if: matrix.node == 24
-        run: tar -czf prebuilds-linux-musl-node${{ matrix.node }}.tar.gz -C prebuilds .
+        run: tar -czf prebuilds-linux-${{ matrix.architecture }}-musl-node${{ matrix.node }}.tar.gz -C prebuilds .
 
       - name: Upload musl artifact
         if: matrix.node == 24
         uses: actions/upload-artifact@v4
         with:
-          name: prebuild-musl-node${{ matrix.node }}
-          path: prebuilds-linux-musl-node${{ matrix.node }}.tar.gz
+          name: prebuild-musl-linux-${{ matrix.architecture }}-node${{ matrix.node }}
+          path: prebuilds-linux-${{ matrix.architecture }}-musl-node${{ matrix.node }}.tar.gz
 
   build_openbsd:
     name: Build on OpenBSD x86-64
@@ -180,8 +187,104 @@ jobs:
           name: prebuild-openbsd-x64
           path: prebuilds-openbsd-x64.tar.gz
 
-  publish:
+  verify_release_artifact:
+    name: Verify packed release on Alpine Linux arm64
     needs: [quality, build, build_musl, build_openbsd]
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build package artifacts
+        run: pnpm build-package
+
+      - name: Remove unneeded build artifacts
+        run: rm -rf build
+
+      # This mirrors the prebuild artifact assembly performed before npm publish.
+      - name: Download N-API prebuild artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: prebuild-*
+          merge-multiple: true
+          path: artifacts/prebuilds
+
+      - name: Expand prebuild archives
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p prebuilds
+          found=false
+          for archive in artifacts/prebuilds/*.tar.gz; do
+            found=true
+            tar -xzf "$archive" -C prebuilds
+            rm -f "$archive"
+          done
+          if [ "$found" = false ]; then
+            echo "No prebuild archives were downloaded." >&2
+            exit 1
+          fi
+
+      - name: Pack release candidate
+        run: |
+          mkdir -p artifacts/package
+          npm pack --ignore-scripts --pack-destination artifacts/package
+
+      - name: Verify the packed module in native Alpine arm64
+        run: |
+          set -euo pipefail
+          tar -tzf artifacts/package/*.tgz | grep -E '^package/prebuilds/linux-arm64/.*\.musl\.node$'
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts/package:/package:ro" \
+            node:24-alpine \
+            sh -lc '
+              set -euo pipefail
+              test "$(uname -m)" = aarch64
+              mkdir /consumer
+              cd /consumer
+              npm init --yes >/dev/null
+              npm install --foreground-scripts /package/*.tgz
+              node - <<"NODE"
+              const assert = require("node:assert");
+              const fs = require("node:fs");
+              const { createRequire } = require("node:module");
+              const path = require("node:path");
+
+              const packageRoot = path.resolve("node_modules/libopus-node");
+              const packageRequire = createRequire(path.join(packageRoot, "package.json"));
+              const selected = packageRequire("node-gyp-build").resolve(packageRoot);
+
+              assert.match(selected, /\/prebuilds\/linux-arm64\/.*\.musl\.node$/);
+              assert(!fs.existsSync(path.join(packageRoot, "build")));
+              console.log(`Selected Alpine arm64 musl prebuild: ${selected}`);
+          NODE
+              node --input-type=module -e "
+                import { OpusEncoder } from \"libopus-node\";
+                const encoder = new OpusEncoder(16_000, 1);
+                const pcm = Buffer.alloc(640);
+                for (let i = 0; i < 320; i++) {
+                  pcm.writeInt16LE(Math.round(12_000 * Math.sin((2 * Math.PI * i) / 40)), i * 2);
+                }
+                if (encoder.encode(pcm).length === 0) throw new Error(\"Encoder produced no packet\");
+              "
+            '
+
+  publish:
+    needs: [quality, build, build_musl, build_openbsd, verify_release_artifact]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/publish.yml
     permissions:

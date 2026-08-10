@@ -72,4 +72,15 @@ assert.throws(
   /Argument must be a Buffer/,
   "decodeFloat should reject non-Buffer values",
 );
+
+// Exercise the encoder's non-silent path. This reaches the SILK NEON routines
+// used by arm64 builds, which must all be present in the native addon.
+const pcm = Buffer.alloc(320 * Int16Array.BYTES_PER_ELEMENT); // 20 ms @ 16 kHz mono
+for (let i = 0; i < 320; i++) {
+  pcm.writeInt16LE(Math.round(12_000 * Math.sin((2 * Math.PI * i) / 40)), i * 2);
+}
+
+const encoder = new OpusEncoder(16_000, 1);
+const encoded = encoder.encode(pcm);
+assert(encoded.length > 0, "Non-silent frame did not produce an Opus packet");
 console.log("Passed");
