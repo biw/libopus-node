@@ -14,6 +14,7 @@ public:
   // JS-exposed methods
   Napi::Value Encode(const Napi::CallbackInfo &info);
   Napi::Value Decode(const Napi::CallbackInfo &info);
+  Napi::Value DecodeFloat(const Napi::CallbackInfo &info);
   Napi::Value ApplyEncoderCTL(const Napi::CallbackInfo &info);
   Napi::Value ApplyDecoderCTL(const Napi::CallbackInfo &info);
   Napi::Value SetBitrate(const Napi::CallbackInfo &info);
@@ -33,5 +34,6 @@ private:
   ::OpusDecoder *dec_{nullptr};
 
   opus_int16 *outPcm_{nullptr};     // channels_ * MAX_FRAME_SIZE
+  float *outPcmFloat_{nullptr};     // channels_ * MAX_FRAME_SIZE
   unsigned char *outOpus_{nullptr}; // MAX_PACKET_SIZE
 };
