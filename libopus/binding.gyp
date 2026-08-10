@@ -213,7 +213,14 @@
                             "opus/celt/arm/armcpu.c",
                             "opus/celt/arm/celt_neon_intr.c",
                             "opus/celt/arm/pitch_neon_intr.c",
+                            # Keep this list in sync with libopus's
+                            # SILK_SOURCES_ARM_NEON_INTR. arm64 configs
+                            # presume NEON, so every implementation selected
+                            # by the corresponding headers must be linked.
+                            "opus/silk/arm/biquad_alt_neon_intr.c",
                             "opus/silk/arm/LPC_inv_pred_gain_neon_intr.c",
+                            "opus/silk/arm/NSQ_del_dec_neon_intr.c",
+                            "opus/silk/arm/NSQ_neon.c",
                         ],
                         "include_dirs": [
                             "opus",
