@@ -13,6 +13,7 @@ public:
 
   // JS-exposed methods
   Napi::Value Encode(const Napi::CallbackInfo &info);
+  Napi::Value EncodeFloat(const Napi::CallbackInfo &info);
   Napi::Value Decode(const Napi::CallbackInfo &info);
   Napi::Value DecodeFloat(const Napi::CallbackInfo &info);
   Napi::Value ApplyEncoderCTL(const Napi::CallbackInfo &info);
