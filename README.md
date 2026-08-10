@@ -11,13 +11,13 @@ It exposes a small JavaScript API backed by N-API native bindings so you can enc
 **Key traits:**
 
 - **ESM-only**: the package uses native ES modules; you must `import` it (no `require()`).
-- **Prebuilt binaries**: GitHub Actions publishes binaries for Linux, macOS, Windows (including musl) so install usually finishes without a compiler.
+- **Prebuilt binaries**: GitHub Actions publishes binaries for Linux, macOS, Windows, and OpenBSD (including Linux musl), so installation never requires a compiler.
 - **Node 24+**: built against current Node headers and includes prebuilds for the active LTS line.
 - **Minimal surface**: exposes an `OpusEncoder` class with encode/decode helpers plus passthrough CTL access—ideal for bots, streaming services, or testing harnesses that want full control over buffers.
 
 Prebuilt binaries are provided for the platforms listed below; you do not need a system libopus installed.
 
-If no prebuild is available for your target, npm will fall back to `node-gyp-build`, so you can still compile from source as long as a C/C++ toolchain is present.
+This package is prebuild-only. An installation target without a matching prebuild is unsupported.
 
 ---
 
@@ -301,17 +301,19 @@ try {
 
 ## Platform support
 
-> ⚠ **Node.js 20.0.0 or newer is required.**
+> ⚠ **Node.js 24.0.0 or newer is required.**
 
 Prebuilt binaries are provided for:
 
 | Operating System | Architectures |
 | ---------------- | ------------- |
-| Linux            | x64, arm64    |
+| Linux (glibc)    | x64, arm64    |
+| Linux (musl)     | x64, arm64    |
 | macOS            | x64, arm64    |
 | Windows          | x64           |
+| OpenBSD          | x64           |
 
-If a prebuilt binary is not available for your platform, Node will attempt to build from source during installation; this requires a working C/C++ toolchain and build tools for your OS.
+If a prebuilt binary is not available for your platform, the package cannot be used on that platform.
 
 ---
 
