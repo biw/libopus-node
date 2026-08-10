@@ -310,7 +310,7 @@ Prebuilt binaries are provided for:
 | Linux (glibc)    | x64, arm64    |
 | Linux (musl)     | x64, arm64    |
 | macOS            | x64, arm64    |
-| Windows          | x64           |
+| Windows          | x64, arm64    |
 | OpenBSD          | x64           |
 
 If a prebuilt binary is not available for your platform, the package cannot be used on that platform.
