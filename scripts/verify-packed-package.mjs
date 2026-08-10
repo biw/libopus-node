@@ -91,7 +91,7 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
     // Windows command shims such as npm.cmd require a shell to launch.
-    shell: process.platform === "win32",
+    shell: process.platform === "win32" && command.endsWith(".cmd"),
     ...options,
   });
 
