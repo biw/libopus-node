@@ -44,6 +44,10 @@ const encoder = new OpusEncoder(48000, 2);
 const encoded = encoder.encode(pcm);
 const decoded = encoder.decode(encoded);
 const decodedFloat = encoder.decodeFloat(encoded);
+
+// 20 ms of interleaved stereo float32 PCM at 48 kHz.
+const floatPcm = Buffer.from(new Float32Array(960 * 2).buffer);
+const encodedFloat = encoder.encodeFloat(floatPcm);
 ```
 
 ---
@@ -105,6 +109,44 @@ const int16 = new Int16Array(frameSamples);
 
 const pcm = Buffer.from(int16.buffer);
 const packet = encoder.encode(pcm);
+```
+
+---
+
+### `encoder.encodeFloat(pcm: Buffer): Buffer`
+
+Encode a single frame of 32-bit floating-point PCM into an Opus packet.
+
+#### Input (encodeFloat)
+
+- `pcm` – Node `Buffer` containing finite IEEE 754 **float32 PCM** samples:
+
+  - Interleaved by channel (LRLRLR… for stereo).
+  - Native little-endian byte order on the supported platforms.
+  - Exactly four bytes per sample and a total byte length divisible by
+    `channels * 4`.
+
+- Each call must contain exactly one valid Opus frame: **2.5, 5, 10, 20, 40,
+  or 60 ms** per channel. The buffer must not be empty.
+
+The method safely accepts Buffer slices with unaligned byte offsets; it copies
+the PCM into aligned native storage before calling libopus.
+
+#### Output (encodeFloat)
+
+- Returns a `Buffer` containing a single Opus packet.
+- The buffer length is the exact size of the encoded packet.
+
+For example, encode 20 ms of mono float PCM at 16 kHz:
+
+```js
+const samplesPerFrame = 320;
+const pcm = Buffer.alloc(samplesPerFrame * Float32Array.BYTES_PER_ELEMENT);
+for (let index = 0; index < samplesPerFrame; index++) {
+  pcm.writeFloatLE(Math.sin((2 * Math.PI * index) / 40) * 0.5, index * 4);
+}
+
+const packet = encoder.encodeFloat(pcm);
 ```
 
 ---

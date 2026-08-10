@@ -27,6 +27,11 @@ export interface OpusPlcDecodeOptions {
 export interface OpusEncoder {
   encode(buf: Buffer): Buffer;
   /**
+   * Encodes interleaved, finite 32-bit floating-point little-endian PCM.
+   * The frame must be 2.5, 5, 10, 20, 40, or 60 ms long.
+   */
+  encodeFloat(buf: Buffer): Buffer;
+  /**
    * Decodes the given Opus buffer to PCM signed 16-bit little-endian
    * @param buf Opus buffer
    */

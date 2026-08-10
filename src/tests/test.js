@@ -39,6 +39,45 @@ function assertStereoInterleaving(pcm, message) {
   }
 }
 
+function createFloatPcm(samplesPerChannel, channelCount) {
+  const pcm = Buffer.alloc(samplesPerChannel * channelCount * Float32Array.BYTES_PER_ELEMENT);
+  for (let frameIndex = 0; frameIndex < samplesPerChannel; frameIndex++) {
+    for (let channel = 0; channel < channelCount; channel++) {
+      const period = channel === 0 ? 40 : 57;
+      const amplitude = channel === 0 ? 0.5 : 0.35;
+      pcm.writeFloatLE(
+        amplitude * Math.sin((2 * Math.PI * frameIndex) / period),
+        (frameIndex * channelCount + channel) * Float32Array.BYTES_PER_ELEMENT,
+      );
+    }
+  }
+  return pcm;
+}
+
+function assertFiniteNonSilentFloatPcm(pcm, channelCount, message) {
+  assert.strictEqual(
+    pcm.byteLength % Float32Array.BYTES_PER_ELEMENT,
+    0,
+    `${message}: byte length is not float32-aligned`,
+  );
+
+  const energyByChannel = Array.from({ length: channelCount }, () => 0);
+  for (
+    let byteOffset = 0;
+    byteOffset < pcm.byteLength;
+    byteOffset += Float32Array.BYTES_PER_ELEMENT
+  ) {
+    const sample = pcm.readFloatLE(byteOffset);
+    assert(Number.isFinite(sample), `${message}: contains a non-finite sample`);
+    energyByChannel[(byteOffset / Float32Array.BYTES_PER_ELEMENT) % channelCount] +=
+      Math.abs(sample);
+  }
+
+  for (let channel = 0; channel < channelCount; channel++) {
+    assert(energyByChannel[channel] > 5, `${message}: channel ${channel} is silent`);
+  }
+}
+
 // The one-argument API remains the normal packet decode path.
 const opus = new OpusEncoder(sampleRate, channels);
 const decoded = opus.decode(frame);
@@ -217,6 +256,124 @@ assert.throws(
   "decodeFloat should reject non-Buffer values",
 );
 
+// Float encoding mirrors float decoding and accepts interleaved IEEE 754
+// float32 PCM. The round trip is lossy, so assert frame size plus finite,
+// non-silent output instead of comparing individual samples exactly.
+const floatPcm = createFloatPcm(frameSize, channels);
+for (const [duration, samplesPerChannel] of [
+  [2.5, 40],
+  [5, 80],
+  [10, 160],
+  [20, 320],
+  [40, 640],
+  [60, 960],
+]) {
+  const input = createFloatPcm(samplesPerChannel, channels);
+  const encoder = new OpusEncoder(sampleRate, channels);
+  const decoder = new OpusEncoder(sampleRate, channels);
+
+  // Opus has algorithmic lookahead. Prime both stateful sides before testing
+  // the packet so even a 2.5 ms frame contains recovered audio, not startup
+  // delay silence.
+  for (let index = 0; index < 4; index++) {
+    decoder.decodeFloat(encoder.encodeFloat(input));
+  }
+
+  const packet = encoder.encodeFloat(input);
+  assert(packet.length > 0, `Float ${duration} ms frame did not produce an Opus packet`);
+  const output = decoder.decodeFloat(packet);
+  assert.strictEqual(
+    output.length,
+    input.length,
+    `Float ${duration} ms round trip returned the wrong frame length`,
+  );
+  assertFiniteNonSilentFloatPcm(output, channels, `Float ${duration} ms round trip`);
+}
+
+const stereoFloatPcm = createFloatPcm(frameSize, stereoChannels);
+const stereoFloatEncoder = new OpusEncoder(sampleRate, stereoChannels);
+const encodedStereoFloat = stereoFloatEncoder.encodeFloat(stereoFloatPcm);
+assert(encodedStereoFloat.length > 0, "Float stereo frame did not produce an Opus packet");
+const stereoFloatRoundTrip = new OpusEncoder(sampleRate, stereoChannels).decodeFloat(
+  encodedStereoFloat,
+);
+assert.strictEqual(
+  stereoFloatRoundTrip.length,
+  stereoFloatPcm.length,
+  "Float stereo round trip returned the wrong frame length",
+);
+assertFiniteNonSilentFloatPcm(stereoFloatRoundTrip, stereoChannels, "Float stereo round trip");
+
+// The native implementation must not reinterpret an unaligned Buffer pointer
+// as float*. A Buffer view offset by one byte reproduces that case.
+const paddedFloatPcm = Buffer.allocUnsafeSlow(floatPcm.length + 1);
+floatPcm.copy(paddedFloatPcm, 1);
+const unalignedFloatPcm = paddedFloatPcm.subarray(1);
+assert.notStrictEqual(
+  unalignedFloatPcm.byteOffset % Float32Array.BYTES_PER_ELEMENT,
+  0,
+  "Float regression input must be unaligned",
+);
+const unalignedEncodedFloat = new OpusEncoder(sampleRate, channels).encodeFloat(unalignedFloatPcm);
+assert(unalignedEncodedFloat.length > 0, "Unaligned float frame did not produce an Opus packet");
+const unalignedRoundTrip = new OpusEncoder(sampleRate, channels).decodeFloat(unalignedEncodedFloat);
+assert.strictEqual(
+  unalignedRoundTrip.length,
+  floatPcm.length,
+  "Unaligned float round trip returned the wrong frame length",
+);
+assertFiniteNonSilentFloatPcm(unalignedRoundTrip, channels, "Unaligned float round trip");
+
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(null),
+  /Argument must be a Buffer containing 32-bit float PCM/,
+  "encodeFloat should reject null",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat("not a buffer"),
+  /Argument must be a Buffer containing 32-bit float PCM/,
+  "encodeFloat should reject non-Buffer values",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(Buffer.alloc(0)),
+  /must contain at least one frame/,
+  "encodeFloat should reject an empty buffer",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(Buffer.alloc(floatPcm.length - 1)),
+  /multiple of \(channels\*4 bytes\)/,
+  "encodeFloat should reject a mono buffer with a partial float sample",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, stereoChannels).encodeFloat(Buffer.alloc(7)),
+  /multiple of \(channels\*4 bytes\)/,
+  "encodeFloat should reject a stereo buffer with a partial frame",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(Buffer.alloc(240 * 4)),
+  /must be one of 2.5, 5, 10, 20, 40, or 60 ms/,
+  "encodeFloat should reject an unsupported 15 ms frame",
+);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(Buffer.alloc((960 + 1) * 4)),
+  /maximum 60 ms Opus encode duration/,
+  "encodeFloat should reject a frame longer than 60 ms",
+);
+const nanFloatPcm = Buffer.from(floatPcm);
+nanFloatPcm.writeFloatLE(Number.NaN, 0);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(nanFloatPcm),
+  /samples must be finite/,
+  "encodeFloat should reject NaN PCM samples",
+);
+const infiniteFloatPcm = Buffer.from(floatPcm);
+infiniteFloatPcm.writeFloatLE(Number.POSITIVE_INFINITY, 0);
+assert.throws(
+  () => new OpusEncoder(sampleRate, channels).encodeFloat(infiniteFloatPcm),
+  /samples must be finite/,
+  "encodeFloat should reject infinite PCM samples",
+);
+
 // Exercise the encoder's non-silent path. This reaches the SILK NEON routines
 // used by arm64 builds, which must all be present in the native addon.
 const pcm = Buffer.alloc(320 * Int16Array.BYTES_PER_ELEMENT); // 20 ms @ 16 kHz mono
@@ -227,4 +384,14 @@ for (let i = 0; i < 320; i++) {
 const encoder = new OpusEncoder(16_000, 1);
 const encoded = encoder.encode(pcm);
 assert(encoded.length > 0, "Non-silent frame did not produce an Opus packet");
+const decodedInt16RoundTrip = new OpusEncoder(16_000, 1).decode(encoded);
+assert.strictEqual(
+  decodedInt16RoundTrip.length,
+  pcm.length,
+  "Int16 round trip returned the wrong frame length",
+);
+assert(
+  pcmEnergy(decodedInt16RoundTrip) > 10_000,
+  "Int16 round trip should produce non-silent audio",
+);
 console.log("Passed");

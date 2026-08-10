@@ -5,6 +5,7 @@
 #include <napi.h>
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include "../libopus/opus/include/opus.h"
 
 // -----------------------------------------------------------------------------
@@ -13,6 +14,7 @@
 static constexpr int MAX_FRAME_SIZE = 5760;  // 120 ms @ 48 kHz mono
 static constexpr int MAX_PACKET_SIZE = 1276; // per Opus spec
 static constexpr int MAX_FRAME_DURATION_MS = 120;
+static constexpr int MAX_ENCODE_FRAME_DURATION_MS = 60;
 
 static int MaxFrameSizeForRate(opus_int32 rate)
 {
@@ -22,6 +24,26 @@ static int MaxFrameSizeForRate(opus_int32 rate)
 static int SamplesPer2Point5ms(opus_int32 rate)
 {
   return rate / 400;
+}
+
+static bool IsValidEncodeFrameSize(opus_int32 rate, int frameSize)
+{
+  const int samplesPer2Point5ms = SamplesPer2Point5ms(rate);
+  if (frameSize < samplesPer2Point5ms || frameSize % samplesPer2Point5ms != 0)
+    return false;
+
+  switch (frameSize / samplesPer2Point5ms)
+  {
+  case 1:  // 2.5 ms
+  case 2:  // 5 ms
+  case 4:  // 10 ms
+  case 8:  // 20 ms
+  case 16: // 40 ms
+  case 24: // 60 ms
+    return true;
+  default:
+    return false;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -65,6 +87,7 @@ public:
 private:
   // JS‑exposed methods
   Napi::Value Encode(const Napi::CallbackInfo &);
+  Napi::Value EncodeFloat(const Napi::CallbackInfo &);
   Napi::Value Decode(const Napi::CallbackInfo &);
   Napi::Value DecodeFloat(const Napi::CallbackInfo &);
   Napi::Value ApplyEncoderCTL(const Napi::CallbackInfo &);
@@ -179,6 +202,79 @@ Napi::Value OpusEncoderWrap::Encode(const Napi::CallbackInfo &info)
   if (clen < 0)
   {
     Napi::Error::New(env, StrError(clen)).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  return Napi::Buffer<char>::Copy(env, reinterpret_cast<char *>(outOpus_), clen);
+}
+
+// -----------------------------------------------------------------------------
+// Encode 32-bit float PCM -> Opus packet (returns Buffer)
+// -----------------------------------------------------------------------------
+Napi::Value OpusEncoderWrap::EncodeFloat(const Napi::CallbackInfo &info)
+{
+  Napi::Env env = info.Env();
+  if (info.Length() < 1 || !info[0].IsBuffer())
+  {
+    Napi::TypeError::New(env, "Argument must be a Buffer containing 32-bit float PCM").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  if (EnsureEncoder() != OPUS_OK)
+  {
+    Napi::Error::New(env, "Failed to create libopus encoder (bad params?)").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  Napi::Buffer<unsigned char> buf = info[0].As<Napi::Buffer<unsigned char>>();
+  const size_t bytesPerFrame = sizeof(float) * static_cast<size_t>(channels_);
+  if (buf.Length() == 0)
+  {
+    Napi::RangeError::New(env, "Float PCM buffer must contain at least one frame").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  if (buf.Length() % bytesPerFrame != 0)
+  {
+    Napi::RangeError::New(env, "Float PCM buffer length must be a multiple of (channels*4 bytes)").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  const size_t frameSize = buf.Length() / bytesPerFrame;
+  const size_t maxEncodeFrameSize = static_cast<size_t>(rate_) * MAX_ENCODE_FRAME_DURATION_MS / 1000;
+  if (frameSize > maxEncodeFrameSize)
+  {
+    Napi::RangeError::New(env, "Float PCM frame exceeds the maximum 60 ms Opus encode duration").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  if (!IsValidEncodeFrameSize(rate_, static_cast<int>(frameSize)))
+  {
+    Napi::RangeError::New(env, "Float PCM frame size must be one of 2.5, 5, 10, 20, 40, or 60 ms").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  // Buffer data is byte-aligned, not necessarily float-aligned (for example,
+  // Buffer#subarray(1)). Copy it before reading floats to avoid undefined
+  // behavior on architectures that require aligned float access.
+  std::vector<float> pcm(frameSize * static_cast<size_t>(channels_));
+  std::memcpy(pcm.data(), buf.Data(), buf.Length());
+  for (float sample : pcm)
+  {
+    if (!std::isfinite(sample))
+    {
+      Napi::RangeError::New(env, "Float PCM samples must be finite").ThrowAsJavaScriptException();
+      return env.Null();
+    }
+  }
+
+  int clen = opus_encode_float(enc_, pcm.data(), static_cast<int>(frameSize), outOpus_, MAX_PACKET_SIZE);
+  if (clen < 0)
+  {
+    Napi::Error::New(env, StrError(clen)).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  if (clen == 0)
+  {
+    Napi::Error::New(env, "libopus encoder produced an empty packet").ThrowAsJavaScriptException();
     return env.Null();
   }
 
@@ -436,6 +532,7 @@ Napi::Object OpusEncoderWrap::Init(Napi::Env env, Napi::Object exports)
 {
   Napi::Function ctor = Napi::ObjectWrap<OpusEncoderWrap>::DefineClass(env, "OpusEncoder", {
                                                                                                InstanceMethod("encode", &OpusEncoderWrap::Encode),
+                                                                                               InstanceMethod("encodeFloat", &OpusEncoderWrap::EncodeFloat),
                                                                                                InstanceMethod("decode", &OpusEncoderWrap::Decode),
                                                                                                InstanceMethod("decodeFloat", &OpusEncoderWrap::DecodeFloat),
                                                                                                InstanceMethod("applyEncoderCTL", &OpusEncoderWrap::ApplyEncoderCTL),
