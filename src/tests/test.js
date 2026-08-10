@@ -8,11 +8,35 @@ const { OpusEncoder } =
     ? nodeGypBuild(path.resolve(import.meta.dirname, "../.."))
     : await import("../../dist/index.js");
 
-const opus = new OpusEncoder(16_000, 1);
-
 const frame = fs.readFileSync(path.join(import.meta.dirname, "frame.opus"));
 
-const decoded = opus.decode(frame);
+const int16Decoder = new OpusEncoder(16_000, 1);
+const decoded = int16Decoder.decode(frame);
 
-assert(decoded.length === 640, "Decoded frame length is not 640");
+assert(decoded.length === 640, "Decoded int16 frame length is not 640");
+
+const floatDecoder = new OpusEncoder(16_000, 1);
+const decodedFloat = floatDecoder.decodeFloat(frame);
+
+assert(decodedFloat.length === 1_280, "Decoded float32 frame length is not 1280");
+
+const floatSamples = new Float32Array(
+  decodedFloat.buffer,
+  decodedFloat.byteOffset,
+  decodedFloat.byteLength / Float32Array.BYTES_PER_ELEMENT,
+);
+
+assert(floatSamples.every(Number.isFinite), "Decoded float32 frame contains a non-finite sample");
+assert(
+  floatSamples.some((sample) => sample !== 0),
+  "Decoded float32 frame contains only silence",
+);
+assert(
+  floatSamples.every(
+    (sample, index) =>
+      Math.abs(sample - decoded.readInt16LE(index * Int16Array.BYTES_PER_ELEMENT) / 32_768) <=
+      1 / 32_768,
+  ),
+  "Decoded float32 samples do not match the signed 16-bit decode",
+);
 console.log("Passed");
